@@ -8,11 +8,9 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
-import subprocess
 import sys
 
-from . import __version__
+from . import __version__, ollama
 from .hardware import detect
 from .memory import GitMemory
 from .tiers import select_tier, tier_by_rank
@@ -50,7 +48,7 @@ def cmd_status(args) -> int:
         print()
         print(f"(no memory repo configured — set --memory or ${MEMORY_ENV_VAR})")
 
-    if not shutil.which("ollama"):
+    if not ollama.is_installed():
         print()
         print("Note: 'ollama' was not found on PATH. Hardware/tier detection")
         print("works regardless, but actually running the model needs it —")
@@ -100,17 +98,22 @@ def cmd_parked(args) -> int:
 def cmd_ask(args) -> int:
     hw = detect()
     tier = select_tier(hw)
-    if not shutil.which("ollama"):
+
+    if not ollama.is_installed():
         print(
-            "This is the integration point for actually running the model — "
-            "not implemented in this skeleton. Install Ollama "
-            "(https://ollama.com), `ollama pull " + tier.model + "`, "
-            "then this command will shell out to it.",
+            f"Ollama isn't installed — install it from {ollama.InstallUrl}, "
+            f"then run this again. Your detected tier ({tier.name}) would "
+            f"use '{tier.model}'.",
             file=sys.stderr,
         )
         return 1
-    subprocess.run(["ollama", "run", tier.model, args.question])
-    return 0
+
+    if not ollama.ensure_model(tier.model):
+        print(f"Could not get model '{tier.model}' ready — see output above.",
+              file=sys.stderr)
+        return 1
+
+    return ollama.run_query(tier.model, args.question)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -133,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("parked", help="list parked questions this tier can now answer")
     s.set_defaults(func=cmd_parked)
 
-    s = sub.add_parser("ask", help="(stub) ask the currently-selected model a question")
+    s = sub.add_parser("ask", help="ask the currently-selected model a question (requires ollama)")
     s.add_argument("question")
     s.set_defaults(func=cmd_ask)
 

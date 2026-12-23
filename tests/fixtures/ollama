@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""
+Fake `ollama` CLI used ONLY by tests/test_ollama.py. It never touches the
+network or downloads a real model — it just mimics the subset of
+`ollama list` / `ollama pull` / `ollama run` behavior that glasshud.ollama
+depends on, so the integration logic (detect missing model -> pull it ->
+run it) is actually exercised instead of trusted on faith.
+
+State (which "models" are pulled) lives in the file named by the
+FAKE_OLLAMA_STATE environment variable, one tag per line.
+"""
+import os
+import sys
+
+state_path = os.environ["FAKE_OLLAMA_STATE"]
+
+
+def read_models():
+    if not os.path.exists(state_path):
+        return []
+    with open(state_path) as f:
+        return [l.strip() for l in f if l.strip()]
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        return 1
+
+    if args[0] == "list":
+        print("NAME            ID              SIZE      MODIFIED")
+        for tag in read_models():
+            print(f"{tag}    fake-id    0 GB    just now")
+        return 0
+
+    if args[0] == "pull" and len(args) == 2:
+        tag = args[1]
+        print(f"pulling manifest for {tag}")
+        print(f"pulling {tag}... 100%")
+        with open(state_path, "a") as f:
+            f.write(tag + "\n")
+        return 0
+
+    if args[0] == "run" and len(args) >= 2:
+        tag = args[1]
+        question = " ".join(args[2:])
+        if tag not in read_models():
+            print(f"Error: model '{tag}' not found", file=sys.stderr)
+            return 1
+        if question == "__fail__":
+            print("fake failure", file=sys.stderr)
+            return 1
+        print(f"[fake {tag} response to: {question}]")
+        return 0
+
+    print(f"fake ollama: unrecognized args {args}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
