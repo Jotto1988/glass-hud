@@ -13,6 +13,7 @@ import sys
 from . import __version__, ollama
 from .hardware import detect
 from .memory import GitMemory
+from .prompt import build_prompt
 from .tiers import select_tier, tier_by_rank
 
 MEMORY_ENV_VAR = "GLASSHUD_MEMORY_REPO"
@@ -113,7 +114,8 @@ def cmd_ask(args) -> int:
               file=sys.stderr)
         return 1
 
-    return ollama.run_query(tier.model, args.question)
+    prompt = build_prompt(tier, args.question)
+    return ollama.run_query(tier.model, prompt)
 
 
 def build_parser() -> argparse.ArgumentParser:
