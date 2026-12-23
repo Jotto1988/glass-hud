@@ -19,6 +19,7 @@ from . import __version__, assistant, ollama
 from .config import load_default_memory_path, save_default_memory_path
 from .hardware import detect
 from .memory import GitMemory
+from .procutil import ensure_hidden_console
 from .tiers import select_tier
 
 
@@ -100,6 +101,12 @@ class Api:
 
 
 def main() -> int:
+    # Before anything else: give this process a hidden console of its
+    # own, so every Ollama/git call Api ends up making just inherits it
+    # like a normal subprocess, instead of each one flashing its own
+    # (see procutil.ensure_hidden_console's docstring for why).
+    ensure_hidden_console()
+
     import webview  # lazy: only needed when actually launching the UI
 
     api = Api()
