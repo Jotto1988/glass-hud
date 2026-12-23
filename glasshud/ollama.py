@@ -52,7 +52,8 @@ def ensure_model(model: str, on_output: Callable[[str], None] = print) -> bool:
     try:
         proc = subprocess.Popen(
             ["ollama", "pull", model],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
         )
         assert proc.stdout is not None
         with proc.stdout:

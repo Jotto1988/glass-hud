@@ -36,6 +36,16 @@ def main():
     if args[0] == "pull" and len(args) == 2:
         tag = args[1]
         print(f"pulling manifest for {tag}")
+        # Ollama's real progress output includes Unicode spinner/progress
+        # glyphs (and, as reported in the wild, occasional raw bytes that
+        # aren't valid in Windows' legacy console codepage). Emit both a
+        # legitimate Unicode character and a deliberately undecodable raw
+        # byte here so a regression in ollama.py's encoding handling fails
+        # this test instead of someone's Windows machine.
+        print("\u2820 pulling " + tag + "... 45%")
+        sys.stdout.flush()
+        sys.stdout.buffer.write(b"pulling... \x8f garbled byte\n")
+        sys.stdout.buffer.flush()
         print(f"pulling {tag}... 100%")
         with open(state_path, "a") as f:
             f.write(tag + "\n")

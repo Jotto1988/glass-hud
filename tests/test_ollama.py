@@ -52,6 +52,17 @@ class TestOllamaWrapper(unittest.TestCase):
         self.assertIn("llama3.2:3b", ollama.list_models())
         self.assertTrue(any("pulling it now" in line for line in logs))
 
+    def test_ensure_model_survives_undecodable_bytes_in_pull_output(self):
+        # Regression test for a real bug hit on Windows: ollama's pull
+        # progress output contains bytes that aren't valid in the
+        # default locale encoding (cp1252/"charmap"), which crashed the
+        # pull entirely with a UnicodeDecodeError. The fake fixture emits
+        # the same kind of byte deliberately (see tests/fixtures/ollama).
+        logs = []
+        ok = ollama.ensure_model("llama3.2:3b", on_output=logs.append)
+        self.assertTrue(ok)
+        self.assertIn("llama3.2:3b", ollama.list_models())
+
     def test_ensure_model_skips_pull_when_already_present(self):
         self.state_file.write_text("llama3.2:3b\n")
         logs = []
