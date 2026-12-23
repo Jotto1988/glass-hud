@@ -11,8 +11,19 @@ license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = ["psutil>=5.9"]
 
+[project.optional-dependencies]
+# Only needed for `glasshud-ui` — the desktop window. The CLI (`glasshud`)
+# works with none of this; pywebview itself stays lightweight by riding
+# the OS's own webview (Edge WebView2 on Windows, WebKit on macOS/Linux)
+# instead of bundling a browser.
+ui = ["pywebview>=5.0"]
+
 [project.scripts]
 glasshud = "glasshud.cli:main"
+glasshud-ui = "glasshud.ui:main"
 
 [tool.setuptools.packages.find]
 include = ["glasshud*"]
+
+[tool.setuptools.package-data]
+glasshud = ["webui/*.html"]

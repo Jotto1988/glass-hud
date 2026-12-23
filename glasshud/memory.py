@@ -182,3 +182,65 @@ class GitMemory:
         self._git("add", "-A")
         result = self._git("commit", "-m", message)
         return result.returncode == 0
+
+    # -- remote (this is what makes memory survive a machine upgrade) ------
+
+    def has_remote(self, name: str = "origin") -> bool:
+        return self._git("remote", "get-url", name).returncode == 0
+
+    def set_remote(self, url: str, name: str = "origin") -> None:
+        """Point this memory repo at a GitHub repo you own (create it as
+        PRIVATE — this holds your facts, not Glass HUD's code). Safe to
+        call again later to change the URL."""
+        if self.has_remote(name):
+            self._git("remote", "set-url", name, url)
+        else:
+            self._git("remote", "add", name, url)
+
+    def push(self, name: str = "origin") -> tuple[bool, str]:
+        """Push local commits to the remote. (True, '') on success;
+        (False, reason) otherwise — including the honest 'no remote
+        configured yet' case, which is routine, not a crash."""
+        if not self.has_remote(name):
+            return False, "no remote configured — see set_remote()"
+        branch = self._current_branch()
+        result = self._git("push", "-u", name, branch)
+        if result.returncode == 0:
+            return True, ""
+        return False, (result.stderr or result.stdout).strip()
+
+    def pull(self, name: str = "origin") -> tuple[bool, str]:
+        """Pull and fast-forward from the remote — this is how memory
+        catches up on a NEW machine, or after upgrading hardware, which
+        is the entire point of keeping it in git rather than on disk."""
+        if not self.has_remote(name):
+            return False, "no remote configured — see set_remote()"
+        branch = self._current_branch()
+        result = self._git("pull", "--ff-only", name, branch)
+        if result.returncode == 0:
+            return True, ""
+        return False, (result.stderr or result.stdout).strip()
+
+    def sync(self, commit_message: str, name: str = "origin") -> tuple[bool, str]:
+        """The one call a UI needs after a session: commit anything new,
+        pull (fast-forward only — this is personal memory for one person,
+        not a multi-writer system, so a real conflict means something
+        unusual happened and deserves a human look rather than an
+        automatic merge), then push. Stops at the first failure.
+
+        Two pull failures are routine, not errors: no remote is
+        configured yet, or the remote exists but is brand new (nothing
+        has ever been pushed to it, so there's no branch yet to pull) —
+        the push just below is what creates it."""
+        self.commit(commit_message)
+        ok, reason = self.pull(name)
+        if not ok and "no remote configured" not in reason and "couldn't find remote ref" not in reason:
+            return False, f"pull failed: {reason}"
+        ok, reason = self.push(name)
+        if not ok and "no remote configured" not in reason:
+            return False, f"push failed: {reason}"
+        return True, ""
+
+    def _current_branch(self) -> str:
+        result = self._git("branch", "--show-current")
+        return result.stdout.strip() or "main"

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Glass HUD</title>
+<style>
+  :root {
+    --accent: #38bdf8;
+    --accent-dim: #38bdf855;
+    --accent-faint: #38bdf822;
+    --bg-0: #05070b;
+    --bg-1: #0b0f17;
+    --glass: rgba(20, 28, 40, 0.55);
+    --glass-border: rgba(120, 170, 210, 0.18);
+    --text: #dce8f2;
+    --text-dim: #7f93a8;
+    --danger: #f87171;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: radial-gradient(ellipse at top, var(--bg-1), var(--bg-0) 70%);
+    color: var(--text);
+    font-family: 'Cascadia Code', 'JetBrains Mono', 'SF Mono', Consolas, 'Courier New', monospace;
+    font-size: 13px;
+    overflow: hidden;
+  }
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 14px;
+    gap: 10px;
+  }
+  .panel {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 0 24px var(--accent-faint), inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+  #status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  #status .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-dim);
+    box-shadow: 0 0 6px currentColor;
+    flex-shrink: 0;
+  }
+  #status .dot.ok { background: var(--ok); color: var(--ok); }
+  #status .dot.warn { background: var(--warn); color: var(--warn); }
+  #status .dot.off { background: var(--text-dim); color: var(--text-dim); }
+  #status .seg { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  #status .tier { color: var(--accent); font-weight: 600; }
+  #status .spacer { flex: 1; }
+  #status button {
+    background: transparent; border: 1px solid var(--glass-border);
+    color: var(--text-dim); border-radius: 6px; padding: 4px 9px;
+    font: inherit; cursor: pointer;
+  }
+  #status button:hover { border-color: var(--accent-dim); color: var(--accent); }
+
+  #main { display: flex; flex: 1; gap: 10px; min-height: 0; }
+
+  #transcript-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #transcript {
+    flex: 1; overflow-y: auto; padding: 18px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .bubble {
+    max-width: 72%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+  .bubble.user {
+    align-self: flex-end;
+    background: var(--accent-faint);
+    border: 1px solid var(--accent-dim);
+    color: var(--text);
+  }
+  .bubble.assistant {
+    align-self: flex-start;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--glass-border);
+    color: var(--text);
+  }
+  .bubble.error {
+    align-self: flex-start;
+    background: rgba(248, 113, 113, 0.08);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+    color: #fca5a5;
+  }
+  .bubble.thinking { color: var(--text-dim); font-style: italic; }
+
+  #inputbar {
+    display: flex; gap: 8px; padding: 10px; flex-shrink: 0;
+    margin: 0 10px 10px 10px;
+  }
+  #question {
+    flex: 1; background: rgba(0,0,0,0.25); border: 1px solid var(--glass-border);
+    border-radius: 8px; color: var(--text); font: inherit; padding: 9px 12px;
+    outline: none;
+  }
+  #question:focus { border-color: var(--accent-dim); }
+  #send {
+    background: var(--accent-faint); border: 1px solid var(--accent-dim);
+    color: var(--accent); border-radius: 8px; padding: 9px 18px; font: inherit;
+    cursor: pointer;
+  }
+  #send:hover { background: var(--accent-dim); }
+  #send:disabled { opacity: 0.4; cursor: default; }
+
+  #side {
+    width: 230px; flex-shrink: 0; display: flex; flex-direction: column;
+    padding: 14px; gap: 14px; overflow-y: auto;
+  }
+  #side h3 {
+    margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-dim); font-weight: 600;
+  }
+  .parked-item {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border);
+    border-radius: 7px; padding: 8px 10px; font-size: 12px; color: var(--text-dim);
+  }
+  .parked-item .q { color: var(--text); display: block; margin-bottom: 4px; }
+  .empty-note { color: var(--text-dim); font-size: 12px; font-style: italic; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="status" class="panel">
+    <span class="seg"><span class="dot" id="dot-hw"></span><span id="hw-text">detecting hardware…</span></span>
+    <span class="seg"><span class="tier" id="tier-text">—</span></span>
+    <span class="seg"><span class="dot" id="dot-mem"></span><span id="mem-text">memory: —</span></span>
+    <span class="spacer"></span>
+    <button id="sync-btn" title="Commit + push + pull memory now">Sync memory</button>
+    <button id="setup-btn" title="Point this at your own private GitHub repo">Set up memory repo</button>
+  </div>
+
+  <div id="main">
+    <div id="transcript-wrap" class="panel">
+      <div id="transcript">
+        <div class="bubble assistant">Glass HUD is up. Ask it something below — it runs entirely on this machine.</div>
+      </div>
+      <div id="inputbar">
+        <input id="question" type="text" placeholder="Ask Glass HUD…" autofocus>
+        <button id="send">Send</button>
+      </div>
+    </div>
+
+    <div id="side" class="panel">
+      <div>
+        <h3>Parked questions</h3>
+        <div id="parked-list"><div class="empty-note">none yet</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const transcript = $('transcript');
+
+function addBubble(text, kind) {
+  const el = document.createElement('div');
+  el.className = 'bubble ' + kind;
+  el.textContent = text;
+  transcript.appendChild(el);
+  transcript.scrollTop = transcript.scrollHeight;
+  return el;
+}
+
+function setDot(id, state) {
+  const el = $(id);
+  el.className = 'dot ' + state;
+}
+
+async function refreshStatus() {
+  try {
+    const s = await window.pywebview.api.status();
+    $('hw-text').textContent = `${s.hw.cpu_cores} core · ${s.hw.ram_gb} GB RAM${s.hw.gpu_name ? ' · ' + s.hw.gpu_name : ''}`;
+    setDot('dot-hw', 'ok');
+    $('tier-text').textContent = `${s.tier.name} tier — ${s.tier.model}`;
+
+    if (!s.memory.configured) {
+      $('mem-text').textContent = 'memory: not set up';
+      setDot('dot-mem', 'off');
+    } else {
+      $('mem-text').textContent = `memory: ${s.memory.fact_count} facts` + (s.memory.has_remote ? '' : ' (local only)');
+      setDot('dot-mem', s.memory.has_remote ? 'ok' : 'warn');
+    }
+
+    const list = $('parked-list');
+    list.innerHTML = '';
+    if (!s.parked.length) {
+      list.innerHTML = '<div class="empty-note">none yet</div>';
+    } else {
+      for (const pq of s.parked) {
+        const d = document.createElement('div');
+        d.className = 'parked-item';
+        d.innerHTML = `<span class="q"></span>needs rank ${pq.required_rank}+`;
+        d.querySelector('.q').textContent = pq.question;
+        list.appendChild(d);
+      }
+    }
+  } catch (e) {
+    setDot('dot-hw', 'off');
+  }
+}
+
+async function send() {
+  const input = $('question');
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = '';
+  $('send').disabled = true;
+
+  addBubble(question, 'user');
+  const thinking = addBubble('thinking…', 'assistant thinking');
+
+  try {
+    const result = await window.pywebview.api.ask(question);
+    thinking.remove();
+    if (result.error) {
+      addBubble(result.error, 'error');
+    } else {
+      addBubble(result.answer, 'assistant');
+    }
+  } catch (e) {
+    thinking.remove();
+    addBubble('Something went wrong asking that: ' + e, 'error');
+  } finally {
+    $('send').disabled = false;
+    input.focus();
+    refreshStatus();
+  }
+}
+
+$('send').addEventListener('click', send);
+$('question').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') send();
+});
+
+$('setup-btn').addEventListener('click', async () => {
+  const url = prompt(
+    "Paste your private memory repo's git URL (create an empty private repo on GitHub for this — it holds your facts, not Glass HUD's code).\n\nLeave blank to just use a local-only memory folder."
+  );
+  if (url === null) return;
+  const path = prompt("Local folder to keep this memory repo in:", "glasshud-memory");
+  if (!path) return;
+  const res = await window.pywebview.api.setup_memory(path, url || null);
+  if (res.error) {
+    alert(res.error);
+  }
+  refreshStatus();
+});
+
+$('sync-btn').addEventListener('click', async () => {
+  const res = await window.pywebview.api.sync_memory();
+  if (res.error) alert(res.error);
+  refreshStatus();
+});
+
+window.addEventListener('pywebviewready', refreshStatus);
+</script>
+</body>
+</html>

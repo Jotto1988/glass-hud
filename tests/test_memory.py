@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,77 @@ class TestGitMemory(unittest.TestCase):
         # a fresh commit right after init, with no new writes, commits nothing
         committed = self.mem.commit("nothing to see here")
         self.assertFalse(committed)
+
+
+class TestGitMemoryRemote(unittest.TestCase):
+    """GitMemory's whole point is surviving a machine upgrade: memory
+    lives in a repo you push to and pull from, not on one disk. These use
+    a real local bare repo as a stand-in for "your private GitHub repo" —
+    no network needed, but it's real git push/pull/fast-forward, not
+    mocked, since this is the part the project actually depends on."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.remote_path = self.tmp / "remote.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(self.remote_path)], check=True)
+        self.machine_a = GitMemory.init(self.tmp / "machine-a")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_push_without_remote_configured_fails_honestly(self):
+        ok, reason = self.machine_a.push()
+        self.assertFalse(ok)
+        self.assertIn("no remote configured", reason)
+
+    def test_set_remote_then_push_lands_in_the_remote(self):
+        self.machine_a.set_remote(str(self.remote_path))
+        ok, reason = self.machine_a.push()
+        self.assertTrue(ok, reason)
+
+        # confirm the bare repo now actually has a commit at its tip
+        rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.remote_path,
+                              capture_output=True, text=True)
+        self.assertEqual(rev.returncode, 0)
+        self.assertTrue(rev.stdout.strip())
+
+    def test_second_machine_pulls_facts_from_the_first(self):
+        # machine A: add a fact, push
+        self.machine_a.set_remote(str(self.remote_path))
+        self.machine_a.add_fact("prefers dark mode")
+        self.machine_a.commit("glasshud: remember a fact")
+        ok, reason = self.machine_a.push()
+        self.assertTrue(ok, reason)
+
+        # machine B: clone the same remote fresh (simulating a new/upgraded
+        # machine with no local history yet), then pull
+        machine_b_path = self.tmp / "machine-b"
+        subprocess.run(["git", "clone", "-q", str(self.remote_path), str(machine_b_path)], check=True)
+        machine_b = GitMemory(machine_b_path)
+        ok, reason = machine_b.pull()
+        self.assertTrue(ok, reason)
+
+        facts = [f["text"] for f in machine_b.all_facts()]
+        self.assertIn("prefers dark mode", facts)
+
+    def test_sync_commits_pulls_and_pushes_in_one_call(self):
+        self.machine_a.set_remote(str(self.remote_path))
+        self.machine_a.add_fact("runs a floor-tier machine")
+        ok, reason = self.machine_a.sync("glasshud: sync")
+        self.assertTrue(ok, reason)
+
+        rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.remote_path,
+                              capture_output=True, text=True)
+        self.assertTrue(rev.stdout.strip())
+
+    def test_sync_without_a_remote_still_commits_locally(self):
+        # No GitHub repo configured yet shouldn't block using memory
+        # locally — that's the "works offline first" part of the design.
+        self.machine_a.add_fact("a fact with no remote configured yet")
+        ok, reason = self.machine_a.sync("glasshud: sync")
+        self.assertTrue(ok, reason)
+        self.assertIn("a fact with no remote configured yet",
+                       [f["text"] for f in self.machine_a.all_facts()])
 
 
 if __name__ == "__main__":

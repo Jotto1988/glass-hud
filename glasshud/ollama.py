@@ -173,3 +173,30 @@ def run_query(model: str, question: str, env: dict[str, str] | None = None) -> i
     for what `env` is for."""
     result = subprocess.run(["ollama", "run", model, question], env=_merged_env(env))
     return result.returncode
+
+
+def query_text(model: str, question: str, env: dict[str, str] | None = None) -> tuple[int, str]:
+    """Like run_query, but captures the answer as text instead of
+    streaming it to this process's own stdout — for a caller (the
+    desktop UI) that needs the text back rather than printed straight
+    to a terminal."""
+    result = subprocess.run(
+        ["ollama", "run", model, question],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=_merged_env(env),
+    )
+    text = result.stdout if result.returncode == 0 else (result.stderr or result.stdout)
+    return result.returncode, text.strip()
+
+
+def env_for_tier(tier) -> dict[str, str] | None:
+    """The env overlay ensure_model/run_query/query_text and
+    ensure_server_env need for a given tier: None for a GPU-capable tier
+    (leave whatever's running alone), or the CPU-forcing overlay for one
+    that isn't (see ensure_server_env's docstring for why both variables
+    are here). Centralized so the CLI and the desktop UI can't drift —
+    this exact logic took three rounds of live hardware testing to get
+    right, and is not worth re-deriving in two places."""
+    if tier.uses_gpu:
+        return None
+    return {"OLLAMA_LLM_LIBRARY": "cpu", "CUDA_VISIBLE_DEVICES": ""}

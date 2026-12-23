@@ -10,11 +10,10 @@ import argparse
 import os
 import sys
 
-from . import __version__, ollama
+from . import __version__, assistant, ollama
 from .hardware import detect
 from .memory import GitMemory
-from .prompt import build_prompt
-from .tiers import select_tier, tier_by_rank
+from .tiers import select_tier
 
 MEMORY_ENV_VAR = "GLASSHUD_MEMORY_REPO"
 
@@ -60,8 +59,39 @@ def cmd_status(args) -> int:
 def cmd_init_memory(args) -> int:
     mem = GitMemory.init(args.path)
     print(f"Memory repo ready at {mem.path}")
-    print("This is yours — add your own GitHub remote when you're ready:")
-    print(f"  cd {mem.path} && git remote add origin <your-private-repo-url>")
+    if args.remote:
+        mem.set_remote(args.remote)
+        print(f"Remote set to {args.remote} — run `glasshud sync` whenever you want to push.")
+    else:
+        print("This is yours — add your own GitHub remote when you're ready:")
+        print(f"  cd {mem.path} && git remote add origin <your-private-repo-url>")
+    return 0
+
+
+def cmd_sync(args) -> int:
+    mem_path = _memory_path(args)
+    if not mem_path:
+        print(f"No memory repo configured. Pass --memory or set ${MEMORY_ENV_VAR}.",
+              file=sys.stderr)
+        return 1
+    mem = GitMemory(mem_path)
+    ok, reason = mem.sync("glasshud: sync")
+    if not ok:
+        print(f"Sync failed: {reason}", file=sys.stderr)
+        return 1
+    print("Memory synced.")
+    return 0
+
+
+def cmd_install_shortcut(args) -> int:
+    from .shortcut import ShortcutError, create_windows_desktop_shortcut
+    try:
+        path = create_windows_desktop_shortcut()
+    except ShortcutError as e:
+        print(f"Couldn't create a desktop shortcut: {e}", file=sys.stderr)
+        return 1
+    print(f"Desktop shortcut created: {path}")
+    print("Double-click it any time to open Glass HUD's window — no terminal needed.")
     return 0
 
 
@@ -97,49 +127,15 @@ def cmd_parked(args) -> int:
 
 
 def cmd_ask(args) -> int:
-    hw = detect()
-    tier = select_tier(hw)
-
-    if not ollama.is_installed():
-        print(
-            f"Ollama isn't installed — install it from {ollama.InstallUrl}, "
-            f"then run this again. Your detected tier ({tier.name}) would "
-            f"use '{tier.model}'.",
-            file=sys.stderr,
-        )
+    # The actual hardware/tier/CUDA-forcing/query logic lives in
+    # assistant.ask() — shared with the desktop UI so it exists in one
+    # place. See assistant.py and ollama.py's env_for_tier.
+    result = assistant.ask(args.question, on_pull_output=print)
+    if result.error:
+        print(f"Error: {result.error}", file=sys.stderr)
         return 1
-
-    # Enforce our own tier decision rather than leaving it to Ollama's GPU
-    # auto-detection: a tier we picked as CPU-only should actually run
-    # CPU-only, not get offered to whatever GPU happens to be installed
-    # (including one too old/driver-mismatched to handle it).
-    #
-    # OLLAMA_LLM_LIBRARY=cpu is the variable that actually does this —
-    # it skips loading the CUDA backend at all. CUDA_VISIBLE_DEVICES=""
-    # was tried first and confirmed live (same GTX 750) not to be
-    # enough on its own: the crash happens while Ollama loads/probes the
-    # CUDA backend, before device visibility is even consulted. It's
-    # kept alongside as a second line of defense, in case a future
-    # Ollama version's CPU-library path still touches CUDA for
-    # unrelated reasons (model conversion, say).
-    gpu_env = None if tier.uses_gpu else {
-        "OLLAMA_LLM_LIBRARY": "cpu",
-        "CUDA_VISIBLE_DEVICES": "",
-    }
-
-    # A standing Ollama server (the normal case on Windows — tray app or
-    # service) won't pick up an env change made on our own subprocess
-    # after the fact, so for a CPU-only tier we restart it under the
-    # override before touching it at all.
-    ollama.ensure_server_env(gpu_env)
-
-    if not ollama.ensure_model(tier.model, env=gpu_env):
-        print(f"Could not get model '{tier.model}' ready — see output above.",
-              file=sys.stderr)
-        return 1
-
-    prompt = build_prompt(tier, args.question)
-    return ollama.run_query(tier.model, prompt, env=gpu_env)
+    print(result.answer)
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -152,7 +148,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("init-memory", help="create a new memory repo at PATH")
     s.add_argument("path")
+    s.add_argument("--remote", help="git URL of a private repo you've already created, to push to")
     s.set_defaults(func=cmd_init_memory)
+
+    s = sub.add_parser("sync", help="commit, pull and push your memory repo in one step")
+    s.set_defaults(func=cmd_sync)
+
+    s = sub.add_parser("install-shortcut", help="create a Desktop shortcut that opens Glass HUD's window (Windows only)")
+    s.set_defaults(func=cmd_install_shortcut)
 
     s = sub.add_parser("remember", help="store a fact in your memory repo")
     s.add_argument("text")
