@@ -21,6 +21,14 @@ InstallUrl = "https://ollama.com"
 
 _BASE_URL = "http://127.0.0.1:11434"
 
+# The env overlay this process last confirmed the server is actually
+# running under (see ensure_server_env) — None means "not yet confirmed
+# anything this run". Deliberately process-local, not persisted: a
+# fresh process has no way to know what a server it didn't start was
+# launched with, so it's right to recheck once per process, just not
+# once per question.
+_confirmed_env: dict[str, str] | None = None
+
 
 def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
     """None means 'inherit the parent process's environment unchanged' —
@@ -90,10 +98,23 @@ def ensure_server_env(env: dict[str, str] | None) -> None:
     When env is None (a GPU-capable tier), this is a no-op: whatever is
     already running is left alone. When env is given, we can't verify
     what the current server was started with, so the only reliable fix
-    is to stop it and start a fresh one under the env we actually need."""
+    is to stop it and start a fresh one under the env we actually need.
+
+    That reliable fix is also an expensive one — a full server restart
+    and model reload — so once *this process* has already restarted the
+    server under a given env and confirmed it's still responding, it
+    doesn't pay that cost again for the same env. Without this, a
+    CPU-only tier (every query on this machine) restarted Ollama's
+    server from scratch on every single question asked through the
+    long-lived desktop UI, which is also what was behind the console
+    flash the user kept seeing on "every operation" — confirmed live."""
+    global _confirmed_env
     if env is None:
         return
-    if _server_responding():
+    responding_now = _server_responding()
+    if _confirmed_env == env and responding_now:
+        return
+    if responding_now:
         _stop_running_server()
     subprocess.Popen(
         ["ollama", "serve"],
@@ -104,6 +125,7 @@ def ensure_server_env(env: dict[str, str] | None) -> None:
     )
     for _ in range(40):
         if _server_responding():
+            _confirmed_env = env
             return
         time.sleep(0.25)
 

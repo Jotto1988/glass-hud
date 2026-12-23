@@ -110,6 +110,13 @@ class TestEnsureServerEnv(unittest.TestCase):
     must actually restart that server under the override, not just set
     an env var on our side and hope."""
 
+    def setUp(self):
+        # _confirmed_env is deliberately process-global (see ollama.py) so
+        # a long-lived process doesn't restart the server on every single
+        # query — but that means it's also shared across tests unless
+        # reset, so each test starts from "nothing confirmed yet".
+        ollama._confirmed_env = None
+
     def test_noop_when_no_override_requested(self):
         # A GPU-capable tier passes env=None: whatever server is already
         # running (if any) must be left alone, untouched.
@@ -139,6 +146,43 @@ class TestEnsureServerEnv(unittest.TestCase):
              patch("subprocess.Popen") as popen:
             ollama.ensure_server_env({"CUDA_VISIBLE_DEVICES": ""})
             stop.assert_not_called()
+            popen.assert_called_once()
+
+    def test_skips_restart_once_already_confirmed_under_the_same_env(self):
+        # Real bug, confirmed live: a CPU-only tier re-forced its env on
+        # EVERY question through the long-lived desktop UI, restarting
+        # (and reloading) the whole server each time. Once this process
+        # has confirmed the server is already up under this exact env,
+        # asking again must not stop/relaunch it a second time.
+        env = {"CUDA_VISIBLE_DEVICES": ""}
+        with patch("glasshud.ollama._server_responding",
+                   side_effect=[False, True]), \
+             patch("glasshud.ollama._stop_running_server"), \
+             patch("subprocess.Popen"):
+            ollama.ensure_server_env(env)  # first call: actually restarts
+
+        with patch("glasshud.ollama._server_responding",
+                   return_value=True) as responding, \
+             patch("glasshud.ollama._stop_running_server") as stop, \
+             patch("subprocess.Popen") as popen:
+            ollama.ensure_server_env(env)  # second call, same env: should no-op
+            stop.assert_not_called()
+            popen.assert_not_called()
+            responding.assert_called_once()
+
+    def test_restarts_again_if_the_env_actually_changes(self):
+        with patch("glasshud.ollama._server_responding",
+                   side_effect=[False, True]), \
+             patch("glasshud.ollama._stop_running_server"), \
+             patch("subprocess.Popen"):
+            ollama.ensure_server_env({"CUDA_VISIBLE_DEVICES": ""})
+
+        with patch("glasshud.ollama._server_responding",
+                   side_effect=[True, False, True]) as responding, \
+             patch("glasshud.ollama._stop_running_server") as stop, \
+             patch("subprocess.Popen") as popen:
+            ollama.ensure_server_env({"OLLAMA_LLM_LIBRARY": "cpu"})
+            stop.assert_called_once()
             popen.assert_called_once()
 
 
