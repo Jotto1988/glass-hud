@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from glasshud.memory import GitMemory, _git_env
+from glasshud.memory import GitMemory, GitMemoryError, _git_env
 
 
 class TestGitMemory(unittest.TestCase):
@@ -22,6 +22,24 @@ class TestGitMemory(unittest.TestCase):
         self.assertTrue((self.tmp / "memory" / "config.yaml").exists())
         self.assertTrue((self.tmp / "memory" / "facts.jsonl").exists())
         self.assertTrue((self.tmp / "memory" / "parked.jsonl").exists())
+
+    def test_init_raises_clearly_if_the_first_commit_silently_fails(self):
+        # Regression test for a real bug hit live: on a machine with no
+        # git user.name/user.email configured yet, the initial commit
+        # failed silently (commit() swallows failure by design, to cover
+        # the routine "nothing changed" case) — leaving a repo that
+        # *looked* set up (files present, remote set) but had zero
+        # commits. `sync` then failed much later with a confusing
+        # "src refspec master does not match any", nowhere near the
+        # actual cause. init() must catch this itself, right away.
+        other = Path(tempfile.mkdtemp())
+        try:
+            with patch.object(GitMemory, "commit", return_value=False):
+                with self.assertRaises(GitMemoryError) as ctx:
+                    GitMemory.init(other)
+            self.assertIn("git config --global user.name", str(ctx.exception))
+        finally:
+            shutil.rmtree(other, ignore_errors=True)
 
     def test_add_and_read_fact(self):
         fid = self.mem.add_fact("prefers dark mode", tags=["preference"])

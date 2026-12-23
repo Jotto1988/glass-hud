@@ -35,6 +35,12 @@ from pathlib import Path
 SCHEMA_VERSION = 1
 
 
+class GitMemoryError(Exception):
+    """Something about the underlying git repo stopped memory from doing
+    what it was asked — surfaced with an actionable message rather than
+    failing silently or dumping a raw git/traceback at the person."""
+
+
 def _git_env() -> dict[str, str]:
     """Every git call that might touch SSH (push/pull/fetch over
     git@github.com, say) needs an environment where a first-ever
@@ -111,6 +117,23 @@ class GitMemory:
             gitignore.write_text("__pycache__/\n*.pyc\n.DS_Store\n")
 
         mem.commit("glasshud: initialize memory schema")
+        if not mem._has_any_commit():
+            # commit() failing is silent by design (it also covers the
+            # routine "nothing changed" case) — but on a BRAND NEW repo,
+            # ending up with zero commits at all means the commit itself
+            # didn't happen, almost always because git doesn't have an
+            # identity configured on this machine yet. Caught live: this
+            # left a repo that looked fine (files present, remote set)
+            # but silently had nothing to push — `sync` then failed much
+            # later with a confusing "src refspec master does not match
+            # any", far from the actual cause.
+            raise GitMemoryError(
+                "Could not create memory's first commit. This almost always "
+                "means git doesn't have your name/email configured yet — run:\n"
+                '  git config --global user.name "Your Name"\n'
+                '  git config --global user.email "you@example.com"\n'
+                "then run this again (it's safe to re-run)."
+            )
         return mem
 
     # -- facts -----------------------------------------------------------
@@ -206,6 +229,9 @@ class GitMemory:
         self._git("add", "-A")
         result = self._git("commit", "-m", message)
         return result.returncode == 0
+
+    def _has_any_commit(self) -> bool:
+        return self._git("rev-parse", "--verify", "-q", "HEAD").returncode == 0
 
     # -- remote (this is what makes memory survive a machine upgrade) ------
 

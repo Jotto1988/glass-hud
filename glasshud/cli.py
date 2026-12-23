@@ -12,7 +12,7 @@ import sys
 from . import __version__, assistant, ollama
 from .config import MEMORY_ENV_VAR, load_default_memory_path, save_default_memory_path
 from .hardware import detect
-from .memory import GitMemory
+from .memory import GitMemory, GitMemoryError
 from .tiers import select_tier
 
 
@@ -59,7 +59,11 @@ def cmd_status(args) -> int:
 
 
 def cmd_init_memory(args) -> int:
-    mem = GitMemory.init(args.path)
+    try:
+        mem = GitMemory.init(args.path)
+    except GitMemoryError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
     print(f"Memory repo ready at {mem.path}")
     if args.remote:
         mem.set_remote(args.remote)
