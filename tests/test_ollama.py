@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from glasshud import ollama
 
@@ -96,6 +97,46 @@ class TestOllamaWrapper(unittest.TestCase):
         self.state_file.write_text("llama3.2:3b\n")
         code = ollama.run_query("llama3.2:3b", "__fail__")
         self.assertNotEqual(code, 0)
+
+
+class TestEnsureServerEnv(unittest.TestCase):
+    """Regression tests for the real bug a CPU-only env override alone
+    didn't fix: Ollama runs as a standing background server (a Windows
+    tray app/service, in the normal case) that starts once and keeps
+    running — our own subprocess's env never reaches it. ensure_server_env
+    must actually restart that server under the override, not just set
+    an env var on our side and hope."""
+
+    def test_noop_when_no_override_requested(self):
+        # A GPU-capable tier passes env=None: whatever server is already
+        # running (if any) must be left alone, untouched.
+        with patch("glasshud.ollama._server_responding") as responding, \
+             patch("subprocess.Popen") as popen:
+            ollama.ensure_server_env(None)
+            responding.assert_not_called()
+            popen.assert_not_called()
+
+    def test_restarts_an_already_running_server_under_the_override(self):
+        with patch("glasshud.ollama._server_responding",
+                   side_effect=[True, False, True]) as responding, \
+             patch("glasshud.ollama._stop_running_server") as stop, \
+             patch("subprocess.Popen") as popen:
+            ollama.ensure_server_env({"CUDA_VISIBLE_DEVICES": ""})
+            stop.assert_called_once()
+            popen.assert_called_once()
+            args, kwargs = popen.call_args
+            self.assertEqual(args[0], ["ollama", "serve"])
+            self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
+            self.assertGreaterEqual(responding.call_count, 2)
+
+    def test_starts_a_server_even_if_none_was_running(self):
+        with patch("glasshud.ollama._server_responding",
+                   side_effect=[False, True]), \
+             patch("glasshud.ollama._stop_running_server") as stop, \
+             patch("subprocess.Popen") as popen:
+            ollama.ensure_server_env({"CUDA_VISIBLE_DEVICES": ""})
+            stop.assert_not_called()
+            popen.assert_called_once()
 
 
 if __name__ == "__main__":

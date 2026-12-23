@@ -7,11 +7,16 @@ sure it's actually present before trying, then gets out of the way.
 from __future__ import annotations
 
 import os
+import platform
 import shutil
+import socket
 import subprocess
+import time
 from typing import Callable
 
 InstallUrl = "https://ollama.com"
+
+_HOST, _PORT = "127.0.0.1", 11434
 
 
 def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
@@ -23,6 +28,65 @@ def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
     merged = dict(os.environ)
     merged.update(overlay)
     return merged
+
+
+def _server_responding() -> bool:
+    try:
+        with socket.create_connection((_HOST, _PORT), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _stop_running_server() -> None:
+    """Best-effort kill of any Ollama server already listening. Used only
+    right before we need to start one of our own under a specific env —
+    we can't tell what environment an already-running server inherited,
+    and restarting is the only way to be sure it actually picks up ours."""
+    if platform.system() == "Windows":
+        subprocess.run(["taskkill", "/IM", "ollama.exe", "/F"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.run(["pkill", "-f", "ollama serve"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(20):  # give the OS a moment to free the port
+        if not _server_responding():
+            return
+        time.sleep(0.25)
+
+
+def ensure_server_env(env: dict[str, str] | None) -> None:
+    """Make sure the Ollama server that will actually handle our requests
+    is running under `env` — not just our own CLI subprocess.
+
+    This matters because Ollama almost always runs as a standing
+    background server (a Windows tray app/service, a systemd unit, a
+    launchd agent) that starts once and stays up. Once it's up, setting
+    CUDA_VISIBLE_DEVICES on our own `ollama pull`/`ollama run` subprocess
+    does nothing — the long-lived server process does the actual GPU
+    work, and it already has whatever environment it was first launched
+    with. That's exactly how a CPU-only tier's "cpu-only" override can be
+    silently ignored and still hit a GPU/driver crash (CUDA error: PTX
+    compiled with unsupported toolchain, on an old card like a GTX 750).
+
+    When env is None (a GPU-capable tier), this is a no-op: whatever is
+    already running is left alone. When env is given, we can't verify
+    what the current server was started with, so the only reliable fix
+    is to stop it and start a fresh one under the env we actually need."""
+    if env is None:
+        return
+    if _server_responding():
+        _stop_running_server()
+    subprocess.Popen(
+        ["ollama", "serve"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=_merged_env(env),
+        start_new_session=(platform.system() != "Windows"),
+    )
+    for _ in range(40):
+        if _server_responding():
+            return
+        time.sleep(0.25)
 
 
 def is_installed() -> bool:

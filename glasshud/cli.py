@@ -115,6 +115,12 @@ def cmd_ask(args) -> int:
     # (including one too old/driver-mismatched to handle it).
     gpu_env = None if tier.uses_gpu else {"CUDA_VISIBLE_DEVICES": ""}
 
+    # A standing Ollama server (the normal case on Windows — tray app or
+    # service) won't pick up an env change made on our own subprocess
+    # after the fact, so for a CPU-only tier we restart it under the
+    # override before touching it at all.
+    ollama.ensure_server_env(gpu_env)
+
     if not ollama.ensure_model(tier.model, env=gpu_env):
         print(f"Could not get model '{tier.model}' ready — see output above.",
               file=sys.stderr)
