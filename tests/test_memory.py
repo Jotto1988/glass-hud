@@ -1,10 +1,12 @@
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from glasshud.memory import GitMemory
+from glasshud.memory import GitMemory, _git_env
 
 
 class TestGitMemory(unittest.TestCase):
@@ -52,6 +54,28 @@ class TestGitMemory(unittest.TestCase):
         # a fresh commit right after init, with no new writes, commits nothing
         committed = self.mem.commit("nothing to see here")
         self.assertFalse(committed)
+
+
+class TestGitEnv(unittest.TestCase):
+    """Regression tests for a real bug hit live: the first-ever sync to
+    a new private GitHub repo over SSH failed with 'Host key verification
+    failed' — git's SSH subprocess has no terminal to answer yes/no on,
+    so a brand-new host's key needs to be auto-accepted (not auto-
+    trusted forever, see _git_env's docstring)."""
+
+    def test_sets_accept_new_when_nothing_configured(self):
+        old = os.environ.pop("GIT_SSH_COMMAND", None)
+        try:
+            env = _git_env()
+            self.assertIn("StrictHostKeyChecking=accept-new", env["GIT_SSH_COMMAND"])
+        finally:
+            if old is not None:
+                os.environ["GIT_SSH_COMMAND"] = old
+
+    def test_leaves_an_existing_git_ssh_command_alone(self):
+        with patch.dict(os.environ, {"GIT_SSH_COMMAND": "ssh -i /my/custom/key"}):
+            env = _git_env()
+            self.assertEqual(env["GIT_SSH_COMMAND"], "ssh -i /my/custom/key")
 
 
 class TestGitMemoryRemote(unittest.TestCase):

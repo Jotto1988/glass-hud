@@ -25,6 +25,7 @@ not rewrite history. Current state is derived by folding the events.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 import uuid
@@ -32,6 +33,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+
+
+def _git_env() -> dict[str, str]:
+    """Every git call that might touch SSH (push/pull/fetch over
+    git@github.com, say) needs an environment where a first-ever
+    connection to a host doesn't just hang or fail — there's no
+    terminal attached to this subprocess for SSH to ask its usual
+    "are you sure you want to continue connecting (yes/no)?" on, so
+    without this, a brand-new machine's first sync fails outright with
+    "Host key verification failed", through no fault of the user's
+    actual SSH setup.
+
+    `accept-new` is the conservative middle ground: it trusts a host's
+    key the first time (same as answering "yes" once by hand), but — un-
+    like disabling host key checking altogether — still fails loudly if
+    a known host's key ever *changes*, which is the actual MITM-defense
+    point of host key checking. A GIT_SSH_COMMAND the user already has
+    set is left alone; this only fills the gap when there is none."""
+    env = dict(os.environ)
+    if "GIT_SSH_COMMAND" not in env:
+        env["GIT_SSH_COMMAND"] = "ssh -o StrictHostKeyChecking=accept-new"
+    return env
 
 
 def _new_id() -> str:
@@ -174,6 +197,7 @@ class GitMemory:
         return subprocess.run(
             ["git", "-C", str(self.path), *args],
             capture_output=True, text=True,
+            env=_git_env(),
         )
 
     def commit(self, message: str) -> bool:
