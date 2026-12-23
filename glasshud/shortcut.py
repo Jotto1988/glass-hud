@@ -34,18 +34,22 @@ def create_windows_desktop_shortcut(name: str = "Glass HUD") -> Path:
         # refusing outright over a cosmetic issue.
         pythonw = Path(sys.executable)
 
-    desktop = Path.home() / "Desktop"
-    desktop.mkdir(parents=True, exist_ok=True)
-    target = desktop / f"{name}.lnk"
-
+    # Ask Windows itself where Desktop actually is, rather than assuming
+    # <home>/Desktop — that assumption breaks whenever Desktop is redirected
+    # (OneDrive's "Backup known folders", a non-English locale, a sysadmin
+    # policy), and the shortcut would then be created somewhere the user
+    # never looks. [Environment]::GetFolderPath resolves all of those cases.
     script = (
+        "$desktop = [Environment]::GetFolderPath('Desktop')\n"
+        f'$target = Join-Path $desktop "{name}.lnk"\n'
         '$shell = New-Object -ComObject WScript.Shell\n'
-        f'$shortcut = $shell.CreateShortcut("{target}")\n'
+        '$shortcut = $shell.CreateShortcut($target)\n'
         f'$shortcut.TargetPath = "{pythonw}"\n'
         '$shortcut.Arguments = "-m glasshud.ui"\n'
         f'$shortcut.WorkingDirectory = "{Path.home()}"\n'
         '$shortcut.Description = "Glass HUD - local AI shell"\n'
         '$shortcut.Save()\n'
+        'Write-Output $target\n'
     )
     result = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -55,4 +59,10 @@ def create_windows_desktop_shortcut(name: str = "Glass HUD") -> Path:
         raise ShortcutError(
             result.stderr.strip() or "powershell reported a failure creating the shortcut"
         )
-    return target
+    target_line = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+    if not target_line:
+        raise ShortcutError(
+            "powershell didn't report where it put the shortcut — "
+            "it may not have been created."
+        )
+    return Path(target_line)
