@@ -50,6 +50,7 @@ def main():
         # lets tests confirm an env overlay (e.g. forcing CPU-only) actually
         # reaches this subprocess, instead of trusting it by inspection
         print("CUDA_VISIBLE_DEVICES=" + os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>"))
+        print("OLLAMA_LLM_LIBRARY=" + os.environ.get("OLLAMA_LLM_LIBRARY", "<unset>"))
         with open(state_path, "a") as f:
             f.write(tag + "\n")
         return 0

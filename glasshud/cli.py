@@ -113,7 +113,19 @@ def cmd_ask(args) -> int:
     # auto-detection: a tier we picked as CPU-only should actually run
     # CPU-only, not get offered to whatever GPU happens to be installed
     # (including one too old/driver-mismatched to handle it).
-    gpu_env = None if tier.uses_gpu else {"CUDA_VISIBLE_DEVICES": ""}
+    #
+    # OLLAMA_LLM_LIBRARY=cpu is the variable that actually does this —
+    # it skips loading the CUDA backend at all. CUDA_VISIBLE_DEVICES=""
+    # was tried first and confirmed live (same GTX 750) not to be
+    # enough on its own: the crash happens while Ollama loads/probes the
+    # CUDA backend, before device visibility is even consulted. It's
+    # kept alongside as a second line of defense, in case a future
+    # Ollama version's CPU-library path still touches CUDA for
+    # unrelated reasons (model conversion, say).
+    gpu_env = None if tier.uses_gpu else {
+        "OLLAMA_LLM_LIBRARY": "cpu",
+        "CUDA_VISIBLE_DEVICES": "",
+    }
 
     # A standing Ollama server (the normal case on Windows — tray app or
     # service) won't pick up an env change made on our own subprocess

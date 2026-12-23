@@ -9,14 +9,15 @@ from __future__ import annotations
 import os
 import platform
 import shutil
-import socket
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from typing import Callable
 
 InstallUrl = "https://ollama.com"
 
-_HOST, _PORT = "127.0.0.1", 11434
+_BASE_URL = "http://127.0.0.1:11434"
 
 
 def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
@@ -31,10 +32,15 @@ def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
 
 
 def _server_responding() -> bool:
+    """A real HTTP round-trip, not just a TCP connect — a bare socket
+    accept can succeed before the server has finished initializing
+    (e.g. loading its model index), which made ensure_model wrongly
+    decide a model wasn't present yet right after a restart. Ollama
+    answers GET / with 200 and a short banner once it's actually up."""
     try:
-        with socket.create_connection((_HOST, _PORT), timeout=0.5):
-            return True
-    except OSError:
+        with urllib.request.urlopen(_BASE_URL + "/", timeout=0.5) as resp:
+            return resp.status == 200
+    except (urllib.error.URLError, OSError):
         return False
 
 
@@ -62,12 +68,20 @@ def ensure_server_env(env: dict[str, str] | None) -> None:
     This matters because Ollama almost always runs as a standing
     background server (a Windows tray app/service, a systemd unit, a
     launchd agent) that starts once and stays up. Once it's up, setting
-    CUDA_VISIBLE_DEVICES on our own `ollama pull`/`ollama run` subprocess
-    does nothing — the long-lived server process does the actual GPU
-    work, and it already has whatever environment it was first launched
-    with. That's exactly how a CPU-only tier's "cpu-only" override can be
-    silently ignored and still hit a GPU/driver crash (CUDA error: PTX
-    compiled with unsupported toolchain, on an old card like a GTX 750).
+    an env var on our own `ollama pull`/`ollama run` subprocess does
+    nothing — the long-lived server process does the actual GPU work,
+    and it already has whatever environment it was first launched with.
+    That's exactly how a CPU-only tier's override can be silently
+    ignored and still hit a GPU/driver crash (CUDA error: PTX compiled
+    with unsupported toolchain, on an old card like a GTX 750).
+
+    See cli.py's cmd_ask for what actually goes in `env`:
+    OLLAMA_LLM_LIBRARY=cpu is the variable that matters (it skips
+    loading the CUDA backend entirely) — CUDA_VISIBLE_DEVICES alone was
+    tried first and confirmed live, on that same GTX 750, not to be
+    enough: it only hides devices from a backend that's already been
+    loaded, and the crash happens during that loading, not device
+    selection.
 
     When env is None (a GPU-capable tier), this is a no-op: whatever is
     already running is left alone. When env is given, we can't verify
