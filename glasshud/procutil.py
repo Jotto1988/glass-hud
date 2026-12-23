@@ -25,7 +25,20 @@ def no_new_console_kwargs() -> dict:
     """Extra kwargs for subprocess.run/Popen that stop a console-less
     parent (pythonw) from popping a new console window for a child
     console app. Empty on every OS other than Windows, where there's
-    nothing of the kind to suppress."""
-    if platform.system() == "Windows":
-        return {"creationflags": subprocess.CREATE_NO_WINDOW}
-    return {}
+    nothing of the kind to suppress.
+
+    CREATE_NO_WINDOW alone was confirmed live to still let a window
+    flash on the user's machine — Windows 11's "Default Terminal
+    Application" setting (Windows Terminal, by default) can intercept
+    console allocation in a way that flag doesn't always stop. Pairing
+    it with an explicit hidden STARTUPINFO is the combination reliably
+    reported to close that gap, so both are set here, not just one."""
+    if platform.system() != "Windows":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    return {
+        "creationflags": subprocess.CREATE_NO_WINDOW,
+        "startupinfo": startupinfo,
+    }
