@@ -6,11 +6,23 @@ sure it's actually present before trying, then gets out of the way.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from typing import Callable
 
 InstallUrl = "https://ollama.com"
+
+
+def _merged_env(overlay: dict[str, str] | None) -> dict[str, str] | None:
+    """None means 'inherit the parent process's environment unchanged' —
+    subprocess's own default. Only build a copy when there's actually an
+    overlay to apply, so the normal (GPU-capable) path is untouched."""
+    if not overlay:
+        return None
+    merged = dict(os.environ)
+    merged.update(overlay)
+    return merged
 
 
 def is_installed() -> bool:
@@ -38,11 +50,20 @@ def list_models() -> list[str]:
     return tags
 
 
-def ensure_model(model: str, on_output: Callable[[str], None] = print) -> bool:
+def ensure_model(
+    model: str,
+    on_output: Callable[[str], None] = print,
+    env: dict[str, str] | None = None,
+) -> bool:
     """True if `model` is ready to run afterwards — either it was already
     pulled, or we just pulled it successfully. Streams pull progress
     through on_output line by line rather than buffering it all, since a
-    pull can take a long time and silence looks like a hang."""
+    pull can take a long time and silence looks like a hang.
+
+    `env`, when given, is merged over the current environment for the
+    pull subprocess — e.g. {"CUDA_VISIBLE_DEVICES": ""} to keep a CPU-only
+    tier from touching a GPU at all, rather than leaving it to Ollama's
+    own hardware auto-detection."""
     if not is_installed():
         return False
     if model in list_models():
@@ -54,6 +75,7 @@ def ensure_model(model: str, on_output: Callable[[str], None] = print) -> bool:
             ["ollama", "pull", model],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
+            env=_merged_env(env),
         )
         assert proc.stdout is not None
         with proc.stdout:
@@ -66,9 +88,10 @@ def ensure_model(model: str, on_output: Callable[[str], None] = print) -> bool:
         return False
 
 
-def run_query(model: str, question: str) -> int:
+def run_query(model: str, question: str, env: dict[str, str] | None = None) -> int:
     """Streams the model's response directly to this process's own
     stdout/stderr (ollama does this itself) and returns ollama's exit
-    code unchanged — callers propagate it as their own."""
-    result = subprocess.run(["ollama", "run", model, question])
+    code unchanged — callers propagate it as their own. See ensure_model
+    for what `env` is for."""
+    result = subprocess.run(["ollama", "run", model, question], env=_merged_env(env))
     return result.returncode

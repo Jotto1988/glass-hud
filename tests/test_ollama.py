@@ -63,6 +63,22 @@ class TestOllamaWrapper(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("llama3.2:3b", ollama.list_models())
 
+    def test_ensure_model_forces_cpu_only_when_env_overlay_given(self):
+        # Regression test for a real bug hit on Windows: Ollama tried to
+        # use a too-old/driver-mismatched GPU for a tier we'd already
+        # decided was CPU-only, and crashed with a CUDA/PTX error. Glass
+        # HUD now actively forces CPU-only via CUDA_VISIBLE_DEVICES for
+        # such tiers rather than trusting Ollama's own GPU detection.
+        logs = []
+        ollama.ensure_model("llama3.2:3b", on_output=logs.append,
+                             env={"CUDA_VISIBLE_DEVICES": ""})
+        self.assertIn("CUDA_VISIBLE_DEVICES=", logs)
+
+    def test_ensure_model_leaves_env_untouched_without_overlay(self):
+        logs = []
+        ollama.ensure_model("llama3.2:3b", on_output=logs.append)
+        self.assertIn("CUDA_VISIBLE_DEVICES=<unset>", logs)
+
     def test_ensure_model_skips_pull_when_already_present(self):
         self.state_file.write_text("llama3.2:3b\n")
         logs = []

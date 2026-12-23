@@ -1,7 +1,7 @@
 import unittest
 
 from glasshud.hardware import Hardware
-from glasshud.tiers import select_tier
+from glasshud.tiers import select_tier, tier_by_rank
 
 
 def hw(ram_gb, vram_gb, platform="linux"):
@@ -33,6 +33,16 @@ class TestTierSelection(unittest.TestCase):
     def test_top_end_hardware_gets_ceiling(self):
         tier = select_tier(hw(ram_gb=64, vram_gb=24))
         self.assertEqual(tier.name, "ceiling")
+
+    def test_floor_tier_does_not_use_gpu(self):
+        # This is the fact ollama.py's CUDA_VISIBLE_DEVICES override
+        # depends on — a real GPU/driver crash happened on hardware this
+        # tier was never supposed to hand to the GPU in the first place.
+        self.assertFalse(tier_by_rank(0).uses_gpu)
+
+    def test_other_tiers_do_use_gpu(self):
+        for rank in (1, 2, 3):
+            self.assertTrue(tier_by_rank(rank).uses_gpu)
 
 
 if __name__ == "__main__":

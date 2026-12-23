@@ -109,13 +109,19 @@ def cmd_ask(args) -> int:
         )
         return 1
 
-    if not ollama.ensure_model(tier.model):
+    # Enforce our own tier decision rather than leaving it to Ollama's GPU
+    # auto-detection: a tier we picked as CPU-only should actually run
+    # CPU-only, not get offered to whatever GPU happens to be installed
+    # (including one too old/driver-mismatched to handle it).
+    gpu_env = None if tier.uses_gpu else {"CUDA_VISIBLE_DEVICES": ""}
+
+    if not ollama.ensure_model(tier.model, env=gpu_env):
         print(f"Could not get model '{tier.model}' ready — see output above.",
               file=sys.stderr)
         return 1
 
     prompt = build_prompt(tier, args.question)
-    return ollama.run_query(tier.model, prompt)
+    return ollama.run_query(tier.model, prompt, env=gpu_env)
 
 
 def build_parser() -> argparse.ArgumentParser:

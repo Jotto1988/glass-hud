@@ -31,6 +31,16 @@ class Tier:
     min_ram_gb: float
     note: str
 
+    @property
+    def uses_gpu(self) -> bool:
+        """False for the floor tier. This isn't just a hint — ollama.py
+        uses it to actively force CPU-only execution (CUDA_VISIBLE_DEVICES)
+        rather than letting Ollama auto-detect and try the GPU anyway,
+        which is exactly what crashed on real hardware with an old/
+        driver-mismatched card too small for this tier to want in the
+        first place."""
+        return self.min_vram_gb > 0
+
 
 TIERS: list[Tier] = [
     Tier(

@@ -47,6 +47,9 @@ def main():
         sys.stdout.buffer.write(b"pulling... \x8f garbled byte\n")
         sys.stdout.buffer.flush()
         print(f"pulling {tag}... 100%")
+        # lets tests confirm an env overlay (e.g. forcing CPU-only) actually
+        # reaches this subprocess, instead of trusting it by inspection
+        print("CUDA_VISIBLE_DEVICES=" + os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>"))
         with open(state_path, "a") as f:
             f.write(tag + "\n")
         return 0
