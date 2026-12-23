@@ -27,14 +27,25 @@ Two things were tried here, confirmed live, in order:
    terminal control codes, leaking into the captured text instead).
    Backed out entirely.
 
-Current approach: subprocess.DETACHED_PROCESS. Unlike CREATE_NO_WINDOW,
-it tells Windows up front that this child gets no console association
-at all, rather than creating one in the usual way and then hiding it —
-which skips the Terminal-host negotiation step that was causing the
-flash in the first place, without touching STARTUPINFO (so it doesn't
-reintroduce the ANSI-corruption bug from attempt 2). It's a no-op when
-the parent already has a console (the CLI case) — the child just
-reuses the existing one either way."""
+3. subprocess.DETACHED_PROCESS alone — confirmed live to be better (no
+   corruption, fewer flashes) but not fully gone: "little blips here
+   and there" still happen. Tried combining it with CREATE_NO_WINDOW
+   (Microsoft's docs don't list these two as mutually exclusive — only
+   CREATE_NEW_CONSOLE conflicts with each of them individually) in case
+   the two together close more of the gap than either alone: DETACHED_
+   PROCESS skips the console-creation negotiation, CREATE_NO_WINDOW is
+   the belt-and-suspenders in case anything still tries to create one.
+   Still doesn't touch STARTUPINFO, so it shouldn't reintroduce the
+   ANSI-corruption bug from attempt 2.
+
+If this still doesn't fully close it, the remaining cause is very
+likely Windows 11's "Default Terminal Application" setting itself
+(Windows Terminal, the out-of-the-box default) intercepting console
+creation at the OS level — no combination of subprocess creation flags
+from inside the child process can fully override that. The complete
+fix at that point is a one-time Windows setting, not more code:
+Settings → Privacy & security → For developers → Terminal → set it to
+"Windows Console Host" instead of "Let Windows decide"."""
 
 from __future__ import annotations
 
@@ -49,4 +60,4 @@ def no_new_console_kwargs() -> dict:
     Windows, where there's nothing of the kind to suppress."""
     if platform.system() != "Windows":
         return {}
-    return {"creationflags": subprocess.DETACHED_PROCESS}
+    return {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW}
