@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from glasshud import ui
+from glasshud import config, ui
 from glasshud.memory import GitMemory
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -23,10 +23,11 @@ FIXTURES = Path(__file__).parent / "fixtures"
 class TestApi(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        # Api reads/writes a small config file under the real home
-        # directory by default — redirect that into our temp dir so
-        # tests never touch the actual machine running them.
-        self._config_patch = patch.object(ui, "_CONFIG_FILE", self.tmp / "ui.json")
+        # Api reads/writes a small config file (shared with the CLI)
+        # under the real home directory by default — redirect that into
+        # our temp dir so tests never touch the actual machine running
+        # them.
+        self._config_patch = patch.object(config, "CONFIG_FILE", self.tmp / "config.json")
         self._config_patch.start()
         self._server_env_patch = patch("glasshud.assistant.ollama.ensure_server_env")
         self._server_env_patch.start()
@@ -34,7 +35,7 @@ class TestApi(unittest.TestCase):
         self.state_file = self.tmp / "models.txt"
         self._old_path = os.environ.get("PATH", "")
         self._old_state = os.environ.get("FAKE_OLLAMA_STATE")
-        self._old_memory_env = os.environ.pop(ui.MEMORY_ENV_VAR, None)
+        self._old_memory_env = os.environ.pop(config.MEMORY_ENV_VAR, None)
         os.environ["PATH"] = str(FIXTURES) + os.pathsep + self._old_path
         os.environ["FAKE_OLLAMA_STATE"] = str(self.state_file)
 
@@ -47,7 +48,7 @@ class TestApi(unittest.TestCase):
         else:
             os.environ["FAKE_OLLAMA_STATE"] = self._old_state
         if self._old_memory_env is not None:
-            os.environ[ui.MEMORY_ENV_VAR] = self._old_memory_env
+            os.environ[config.MEMORY_ENV_VAR] = self._old_memory_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_status_without_memory_configured(self):

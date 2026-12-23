@@ -6,20 +6,32 @@ now lives.
 """
 
 import io
+import os
 import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from glasshud import config
 from glasshud.cli import main
 
 
 class TestCli(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        # cmd_init_memory now persists a default memory path (so later
+        # commands don't need --memory every time) — redirect that
+        # config file away from the real home directory for tests.
+        self._config_patch = patch.object(config, "CONFIG_FILE", self.tmp / "config.json")
+        self._config_patch.start()
+        self._old_memory_env = os.environ.pop(config.MEMORY_ENV_VAR, None)
 
     def tearDown(self):
+        self._config_patch.stop()
+        if self._old_memory_env is not None:
+            os.environ[config.MEMORY_ENV_VAR] = self._old_memory_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run(self, *args) -> tuple[int, str]:
@@ -69,6 +81,34 @@ class TestCli(unittest.TestCase):
         code, out = self._run("--memory", mem_path, "sync")
         self.assertEqual(code, 0)
         self.assertIn("synced", out.lower())
+
+    def test_init_memory_is_remembered_as_the_default_for_later_commands(self):
+        # Regression test: a user ran `init-memory` then `sync` with no
+        # --memory and no env var, and got "no memory repo configured" —
+        # init-memory should set what it just created as the default.
+        mem_path = str(self.tmp / "mem")
+        self._run("init-memory", mem_path)
+
+        code, out = self._run("remember", "a fact with no --memory flag")
+        self.assertEqual(code, 0, out)
+
+        code, out = self._run("sync")
+        self.assertEqual(code, 0, out)
+        self.assertIn("synced", out.lower())
+
+    def test_env_var_overrides_the_persisted_default(self):
+        first = str(self.tmp / "first")
+        second = str(self.tmp / "second")
+        self._run("init-memory", first)
+        os.environ[config.MEMORY_ENV_VAR] = second
+        try:
+            code, out = self._run("init-memory", second)  # creates the second repo too
+            self.assertEqual(code, 0, out)
+            code, out = self._run("remember", "goes to the env-var repo")
+            self.assertEqual(code, 0, out)
+        finally:
+            os.environ.pop(config.MEMORY_ENV_VAR, None)
+        self.assertTrue((Path(second) / "memory" / "facts.jsonl").read_text().strip())
 
 
 if __name__ == "__main__":

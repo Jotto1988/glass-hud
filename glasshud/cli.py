@@ -7,19 +7,21 @@ testable without a terminal in front of it.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 
 from . import __version__, assistant, ollama
+from .config import MEMORY_ENV_VAR, load_default_memory_path, save_default_memory_path
 from .hardware import detect
 from .memory import GitMemory
 from .tiers import select_tier
 
-MEMORY_ENV_VAR = "GLASSHUD_MEMORY_REPO"
-
 
 def _memory_path(args) -> str | None:
-    return getattr(args, "memory", None) or os.environ.get(MEMORY_ENV_VAR)
+    """--memory flag, then $GLASSHUD_MEMORY_REPO, then whatever memory
+    repo was last configured (by `init-memory`, or by the desktop UI's
+    'Set up memory repo') — so you don't have to pass --memory on every
+    single command once you've set one up."""
+    return getattr(args, "memory", None) or load_default_memory_path()
 
 
 def cmd_status(args) -> int:
@@ -65,6 +67,9 @@ def cmd_init_memory(args) -> int:
     else:
         print("This is yours — add your own GitHub remote when you're ready:")
         print(f"  cd {mem.path} && git remote add origin <your-private-repo-url>")
+
+    save_default_memory_path(str(mem.path))
+    print("(set as your default memory repo — later commands won't need --memory)")
     return 0
 
 

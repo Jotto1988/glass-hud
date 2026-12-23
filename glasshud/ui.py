@@ -12,33 +12,14 @@ imported and tested without pywebview installed.
 
 from __future__ import annotations
 
-import os
+import sys
 from pathlib import Path
 
 from . import __version__, assistant, ollama
+from .config import load_default_memory_path, save_default_memory_path
 from .hardware import detect
 from .memory import GitMemory
 from .tiers import select_tier
-
-MEMORY_ENV_VAR = "GLASSHUD_MEMORY_REPO"
-DEFAULT_MEMORY_PATH = Path.home() / ".glasshud" / "memory"
-_CONFIG_FILE = Path.home() / ".glasshud" / "ui.json"
-
-
-def _load_configured_memory_path() -> str | None:
-    import json
-    if _CONFIG_FILE.exists():
-        try:
-            return json.loads(_CONFIG_FILE.read_text()).get("memory_path")
-        except Exception:
-            return None
-    return os.environ.get(MEMORY_ENV_VAR)
-
-
-def _save_configured_memory_path(path: str) -> None:
-    import json
-    _CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _CONFIG_FILE.write_text(json.dumps({"memory_path": path}))
 
 
 class Api:
@@ -48,7 +29,7 @@ class Api:
     in assistant.py / memory.py / tiers.py, not here."""
 
     def __init__(self):
-        self._memory_path = _load_configured_memory_path()
+        self._memory_path = load_default_memory_path()
 
     def _memory(self) -> GitMemory | None:
         if not self._memory_path:
@@ -103,7 +84,7 @@ class Api:
             if remote_url:
                 mem.set_remote(remote_url)
             self._memory_path = resolved
-            _save_configured_memory_path(resolved)
+            save_default_memory_path(resolved)
             return {"error": None}
         except Exception as e:
             return {"error": f"Couldn't set up memory repo: {e}"}
