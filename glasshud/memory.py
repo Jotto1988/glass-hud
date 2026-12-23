@@ -32,6 +32,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .procutil import no_new_console_kwargs
+
 SCHEMA_VERSION = 1
 
 
@@ -221,6 +223,7 @@ class GitMemory:
             ["git", "-C", str(self.path), *args],
             capture_output=True, text=True,
             env=_git_env(),
+            **no_new_console_kwargs(),
         )
 
     def commit(self, message: str) -> bool:

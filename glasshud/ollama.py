@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+from .procutil import no_new_console_kwargs
+
 InstallUrl = "https://ollama.com"
 
 _BASE_URL = "http://127.0.0.1:11434"
@@ -51,10 +53,12 @@ def _stop_running_server() -> None:
     and restarting is the only way to be sure it actually picks up ours."""
     if platform.system() == "Windows":
         subprocess.run(["taskkill", "/IM", "ollama.exe", "/F"],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        **no_new_console_kwargs())
     else:
         subprocess.run(["pkill", "-f", "ollama serve"],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        **no_new_console_kwargs())
     for _ in range(20):  # give the OS a moment to free the port
         if not _server_responding():
             return
@@ -96,6 +100,7 @@ def ensure_server_env(env: dict[str, str] | None) -> None:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=_merged_env(env),
         start_new_session=(platform.system() != "Windows"),
+        **no_new_console_kwargs(),
     )
     for _ in range(40):
         if _server_responding():
@@ -115,7 +120,8 @@ def list_models() -> list[str]:
     if not is_installed():
         return []
     try:
-        out = subprocess.run(["ollama", "list"], capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["ollama", "list"], capture_output=True, text=True, timeout=10,
+                              **no_new_console_kwargs())
     except Exception:
         return []
     if out.returncode != 0:
@@ -154,6 +160,7 @@ def ensure_model(
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
             env=_merged_env(env),
+            **no_new_console_kwargs(),
         )
         assert proc.stdout is not None
         with proc.stdout:
@@ -171,7 +178,8 @@ def run_query(model: str, question: str, env: dict[str, str] | None = None) -> i
     stdout/stderr (ollama does this itself) and returns ollama's exit
     code unchanged — callers propagate it as their own. See ensure_model
     for what `env` is for."""
-    result = subprocess.run(["ollama", "run", model, question], env=_merged_env(env))
+    result = subprocess.run(["ollama", "run", model, question], env=_merged_env(env),
+                             **no_new_console_kwargs())
     return result.returncode
 
 
@@ -184,6 +192,7 @@ def query_text(model: str, question: str, env: dict[str, str] | None = None) -> 
         ["ollama", "run", model, question],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         env=_merged_env(env),
+        **no_new_console_kwargs(),
     )
     text = result.stdout if result.returncode == 0 else (result.stderr or result.stdout)
     return result.returncode, text.strip()
